@@ -101,7 +101,7 @@ select account from usernames where username = 'alice' and namespace = '0x…';
 - **RPC limits.** If your provider caps `eth_getLogs` at fewer blocks than rindexer asks for, set
   `max_block_range` under the network in `rindexer.yaml`.
 - **Not indexed yet.** Rules, actions and collects, extra data, access-control roles, app settings and username
-  ownership.
+  ownership: [#1](https://github.com/bensprks/lens-monad-indexer/issues/1).
 - **Changing the config.** In a table, every event must set the whole row, or be the only event that updates part
   of it. rindexer keeps the newest event per row, so two events updating different columns can lose one on a
   replay. Events come from `abis/lens.json`: the events of lens-monad-protocol's ABIs, without `internalType`.
