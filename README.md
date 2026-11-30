@@ -106,4 +106,4 @@ select account from usernames where username = 'alice' and namespace = '0x…';
   ownership: [#1](https://github.com/bensprks/lens-monad-indexer/issues/1).
 - **Changing the config.** In a table, every event must set the whole row, or be the only event that updates part
   of it. rindexer keeps the newest event per row, so two events updating different columns can lose one on a
-  replay. Events come from `abis/lens.json`: the events of lens-monad-protocol's ABIs, without `internalType`.
+  replay. Events come from `abis/lens.json`: the events of [Lens v3](https://github.com/lens-protocol/lens-v3)'s ABIs, without `internalType`.
