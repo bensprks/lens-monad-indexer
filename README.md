@@ -25,11 +25,10 @@ docker compose exec postgres psql -U postgres lens
 
 Lens moves from Lens Chain to Monad in one migration. The imported posts, follows and usernames arrive in bulk
 import transactions and have no events of their own, so an index built from Monad's events alone would miss them.
-The snapshot holds that imported state, as a Postgres dump of this index's database. From the block the migration
-is sealed in, every change is an ordinary Lens event, and the indexer follows those.
+The snapshot holds that imported state, as a Postgres dump of this index's database. Every other change is an
+ordinary Lens event, and the indexer follows those.
 
-The first snapshot starts the indexer at `START_BLOCK`. One taken later from a running index carries its indexing
-progress, so the indexer resumes where it ends.
+A snapshot carries its indexing progress, so the indexer resumes where the snapshot ends.
 
 To leave out a table's rows, such as posts (the download is the same, the restore is shorter):
 
@@ -64,7 +63,8 @@ docker compose start indexer
 
 - A table holds current state: a deleted post, an unfollow or a removed username deletes its row.
 - Addresses are lowercase text. IDs are `numeric`.
-- Each row also has `rindexer_*` columns: the block and transaction of the last event that wrote it.
+- Each row also has `rindexer_*` columns: the block and transaction of the last event that wrote it, or zeros
+  for a migrated row no event has touched.
 - Every indexed event is also kept as a row in a table of its own, such as `lens__feed__post_created`.
 - Events are matched at any address. `accounts`, `feeds`, `graphs`, `groups`, `namespaces` and `apps` only list
   what Lens's factories or the migration created, so filter the other tables by Lens's global Feed, Graph and
