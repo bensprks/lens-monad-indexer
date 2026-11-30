@@ -1,0 +1,355 @@
+# Lens on Monad as Postgres tables, kept current from Lens's events.
+#
+# Events are matched by signature at any address (`filter`), so no list of accounts or feeds is needed.
+# Rows in accounts, feeds, graphs, namespaces, groups and apps only ever come from Lens's factories (the `if`
+# guards) or from the snapshot. Join the other tables against them to leave out look-alike contracts.
+name: lens
+project_type: no-code
+networks:
+  - name: monad
+    chain_id: ${CHAIN_ID}
+    rpc: ${RPC_URL}
+storage:
+  postgres:
+    enabled: true
+
+contracts:
+  - name: Protocol
+    abi: ./abis/lens.json
+    details:
+      - network: monad
+        start_block: ${START_BLOCK}
+        filter:
+          - event_name: Lens_Account_Created
+          - event_name: Lens_Account_OwnershipTransferred
+          - event_name: Lens_Account_MetadataURISet
+          - event_name: Lens_Account_AccountManagerAdded
+          - event_name: Lens_Account_AccountManagerUpdated
+          - event_name: Lens_Account_AccountManagerRemoved
+          - event_name: Lens_AccountBlocking_AccountBlocked
+          - event_name: Lens_AccountBlocking_AccountUnblocked
+          - event_name: Lens_Username_Created
+          - event_name: Lens_Username_Assigned
+          - event_name: Lens_Username_Unassigned
+          - event_name: Lens_Username_Removed
+          - event_name: Lens_Feed_PostCreated
+          - event_name: Lens_Feed_PostEdited
+          - event_name: Lens_Feed_PostDeleted
+          - event_name: Lens_Graph_Followed
+          - event_name: Lens_Graph_Unfollowed
+          - event_name: Lens_Group_MemberAdded
+          - event_name: Lens_Group_MemberJoined
+          - event_name: Lens_Group_MemberLeft
+          - event_name: Lens_Group_MemberRemoved
+          - event_name: Lens_FeedFactory_Deployment
+          - event_name: Lens_Feed_MetadataURISet
+          - event_name: Lens_GraphFactory_Deployment
+          - event_name: Lens_Graph_MetadataURISet
+          - event_name: Lens_NamespaceFactory_Deployment
+          - event_name: Lens_Namespace_MetadataURISet
+          - event_name: Lens_GroupFactory_Deployment
+          - event_name: Lens_Group_MetadataURISet
+          - event_name: Lens_AppFactory_Deployment
+          - event_name: Lens_App_MetadataURISet
+    # Stay a few blocks behind the tip: rindexer can't roll these tables back after a reorg.
+    reorg_safe_distance: true
+    # Creates run before updates, and updates before deletes. Within a row the newest event wins, so every
+    # event that writes a table sets the whole row, or is the only one that updates part of it.
+    dependency_events:
+      events:
+        - Lens_Account_Created
+        - Lens_Account_AccountManagerAdded
+        - Lens_Account_AccountManagerUpdated
+        - Lens_AccountBlocking_AccountBlocked
+        - Lens_Username_Created
+        - Lens_Username_Assigned
+        - Lens_Username_Unassigned
+        - Lens_Feed_PostCreated
+        - Lens_Graph_Followed
+        - Lens_Group_MemberAdded
+        - Lens_Group_MemberJoined
+        - Lens_FeedFactory_Deployment
+        - Lens_GraphFactory_Deployment
+        - Lens_NamespaceFactory_Deployment
+        - Lens_GroupFactory_Deployment
+        - Lens_AppFactory_Deployment
+      then:
+        events:
+          - Lens_Account_OwnershipTransferred
+          - Lens_Account_MetadataURISet
+          - Lens_Feed_PostEdited
+          - Lens_Feed_MetadataURISet
+          - Lens_Graph_MetadataURISet
+          - Lens_Namespace_MetadataURISet
+          - Lens_Group_MetadataURISet
+          - Lens_App_MetadataURISet
+        then:
+          events:
+            - Lens_Account_AccountManagerRemoved
+            - Lens_AccountBlocking_AccountUnblocked
+            - Lens_Username_Removed
+            - Lens_Feed_PostDeleted
+            - Lens_Graph_Unfollowed
+            - Lens_Group_MemberLeft
+            - Lens_Group_MemberRemoved
+    tables:
+      - name: accounts
+        columns:
+          - { name: address, type: address }
+          - { name: metadata_uri, type: string }
+        events:
+          - event: Lens_Account_Created
+            operations:
+              - type: upsert
+                if: "$rindexer_contract_address == ${ACCOUNT_FACTORY}"
+                where: { address: $account }
+                set:
+                  - { column: metadata_uri, action: set, value: $metadataURI }
+          - event: Lens_Account_MetadataURISet
+            operations:
+              - type: update
+                where: { address: $rindexer_contract_address }
+                set:
+                  - { column: metadata_uri, action: set, value: $metadataURI }
+
+      - name: account_owners
+        columns:
+          - { name: account, type: address }
+          - { name: owner, type: address }
+        events:
+          - event: Lens_Account_Created
+            operations:
+              - type: upsert
+                if: "$rindexer_contract_address == ${ACCOUNT_FACTORY}"
+                where: { account: $account }
+                set:
+                  - { column: owner, action: set, value: $owner }
+          - event: Lens_Account_OwnershipTransferred
+            operations:
+              - type: update
+                where: { account: $rindexer_contract_address }
+                set:
+                  - { column: owner, action: set, value: $newOwner }
+
+      - name: account_managers
+        columns:
+          - { name: account, type: address }
+          - { name: manager, type: address }
+          - { name: can_execute_transactions, type: bool }
+          - { name: can_transfer_tokens, type: bool }
+          - { name: can_transfer_native, type: bool }
+          - { name: can_set_metadata_uri, type: bool }
+        events:
+          - event: Lens_Account_AccountManagerAdded
+            operations: &manager_upsert
+              - type: upsert
+                where: { account: $rindexer_contract_address, manager: $accountManager }
+                set:
+                  - { column: can_execute_transactions, action: set, value: $permissions.canExecuteTransactions }
+                  - { column: can_transfer_tokens, action: set, value: $permissions.canTransferTokens }
+                  - { column: can_transfer_native, action: set, value: $permissions.canTransferNative }
+                  - { column: can_set_metadata_uri, action: set, value: $permissions.canSetMetadataURI }
+          - event: Lens_Account_AccountManagerUpdated
+            operations: *manager_upsert
+          - event: Lens_Account_AccountManagerRemoved
+            operations:
+              - type: delete
+                where: { account: $rindexer_contract_address, manager: $accountManager }
+
+      - name: account_blocks
+        columns:
+          - { name: account, type: address }
+          - { name: blocked, type: address }
+        events:
+          - event: Lens_AccountBlocking_AccountBlocked
+            operations:
+              - type: upsert
+                if: "$rindexer_contract_address == ${ACCOUNT_BLOCKING_RULE}"
+                where: { account: $source, blocked: $target }
+          - event: Lens_AccountBlocking_AccountUnblocked
+            operations:
+              - type: delete
+                if: "$rindexer_contract_address == ${ACCOUNT_BLOCKING_RULE}"
+                where: { account: $source, blocked: $target }
+
+      # `account` is the account the username is assigned to, if any.
+      - name: usernames
+        columns:
+          - { name: namespace, type: address }
+          - { name: username, type: string }
+          - { name: account, type: address, nullable: true }
+        events:
+          - event: Lens_Username_Created
+            operations: &username_unassigned
+              - type: upsert
+                where: { namespace: $rindexer_contract_address, username: $username }
+                set:
+                  - { column: account, action: set, value: $null }
+          - event: Lens_Username_Unassigned
+            operations: *username_unassigned
+          - event: Lens_Username_Assigned
+            operations:
+              - type: upsert
+                where: { namespace: $rindexer_contract_address, username: $username }
+                set:
+                  - { column: account, action: set, value: $account }
+          - event: Lens_Username_Removed
+            operations:
+              - type: delete
+                where: { namespace: $rindexer_contract_address, username: $username }
+
+      - name: posts
+        timestamp: true
+        columns:
+          - { name: feed, type: address }
+          - { name: post_id, type: uint256 }
+          - { name: author, type: address }
+          - { name: content_uri, type: string }
+          - { name: root_post_id, type: uint256 }
+          - { name: replied_post_id, type: uint256 }
+          - { name: quoted_post_id, type: uint256 }
+          - { name: reposted_post_id, type: uint256 }
+          - { name: app, type: address }
+          - { name: created_at, type: timestamp }
+        events:
+          - event: Lens_Feed_PostCreated
+            operations:
+              - type: upsert
+                where: { feed: $rindexer_contract_address, post_id: $postId }
+                set:
+                  - { column: author, action: set, value: $author }
+                  - { column: content_uri, action: set, value: $postParams.contentURI }
+                  - { column: root_post_id, action: set, value: $rootPostId }
+                  - { column: replied_post_id, action: set, value: $postParams.repliedPostId }
+                  - { column: quoted_post_id, action: set, value: $postParams.quotedPostId }
+                  - { column: reposted_post_id, action: set, value: $postParams.repostedPostId }
+                  - { column: app, action: set, value: $source }
+                  - { column: created_at, action: set, value: $rindexer_block_timestamp }
+          - event: Lens_Feed_PostEdited
+            operations:
+              - type: update
+                where: { feed: $rindexer_contract_address, post_id: $postId }
+                set:
+                  - { column: content_uri, action: set, value: $newPostParams.contentURI }
+          - event: Lens_Feed_PostDeleted
+            operations:
+              - type: delete
+                where: { feed: $rindexer_contract_address, post_id: $postId }
+
+      - name: follows
+        timestamp: true
+        columns:
+          - { name: graph, type: address }
+          - { name: follower, type: address }
+          - { name: followed, type: address }
+          - { name: follow_id, type: uint256 }
+          - { name: app, type: address }
+          - { name: created_at, type: timestamp }
+        events:
+          - event: Lens_Graph_Followed
+            operations:
+              - type: upsert
+                where: { graph: $rindexer_contract_address, follower: $followerAccount, followed: $accountToFollow }
+                set:
+                  - { column: follow_id, action: set, value: $followId }
+                  - { column: app, action: set, value: $source }
+                  - { column: created_at, action: set, value: $rindexer_block_timestamp }
+          - event: Lens_Graph_Unfollowed
+            operations:
+              - type: delete
+                where: { graph: $rindexer_contract_address, follower: $followerAccount, followed: $accountToUnfollow }
+
+      - name: group_members
+        timestamp: true
+        columns:
+          - { name: group_address, type: address }
+          - { name: account, type: address }
+          - { name: membership_id, type: uint256 }
+          - { name: joined_at, type: timestamp }
+        events:
+          - event: Lens_Group_MemberAdded
+            operations: &member_upsert
+              - type: upsert
+                where: { group_address: $rindexer_contract_address, account: $account }
+                set:
+                  - { column: membership_id, action: set, value: $membershipId }
+                  - { column: joined_at, action: set, value: $rindexer_block_timestamp }
+          - event: Lens_Group_MemberJoined
+            operations: *member_upsert
+          - event: Lens_Group_MemberLeft
+            operations: &member_delete
+              - type: delete
+                where: { group_address: $rindexer_contract_address, account: $account }
+          - event: Lens_Group_MemberRemoved
+            operations: *member_delete
+
+      - name: feeds
+        columns: &primitive_columns
+          - { name: address, type: address }
+          - { name: metadata_uri, type: string }
+        events:
+          - event: Lens_FeedFactory_Deployment
+            operations:
+              - type: upsert
+                if: "$rindexer_contract_address == ${FEED_FACTORY}"
+                where: { address: $feed }
+                set: &metadata_uri
+                  - { column: metadata_uri, action: set, value: $metadataURI }
+          - event: Lens_Feed_MetadataURISet
+            operations: &metadata_update
+              - type: update
+                where: { address: $rindexer_contract_address }
+                set: *metadata_uri
+
+      - name: graphs
+        columns: *primitive_columns
+        events:
+          - event: Lens_GraphFactory_Deployment
+            operations:
+              - type: upsert
+                if: "$rindexer_contract_address == ${GRAPH_FACTORY}"
+                where: { address: $graph }
+                set: *metadata_uri
+          - event: Lens_Graph_MetadataURISet
+            operations: *metadata_update
+
+      - name: namespaces
+        columns:
+          - { name: address, type: address }
+          - { name: namespace, type: string, nullable: true }
+          - { name: metadata_uri, type: string }
+        events:
+          - event: Lens_NamespaceFactory_Deployment
+            operations:
+              - type: upsert
+                if: "$rindexer_contract_address == ${NAMESPACE_FACTORY}"
+                where: { address: $namespaceAddress }
+                set:
+                  - { column: namespace, action: set, value: $namespace }
+                  - { column: metadata_uri, action: set, value: $metadataURI }
+          - event: Lens_Namespace_MetadataURISet
+            operations: *metadata_update
+
+      - name: groups
+        columns: *primitive_columns
+        events:
+          - event: Lens_GroupFactory_Deployment
+            operations:
+              - type: upsert
+                if: "$rindexer_contract_address == ${GROUP_FACTORY}"
+                where: { address: $group }
+                set: *metadata_uri
+          - event: Lens_Group_MetadataURISet
+            operations: *metadata_update
+
+      - name: apps
+        columns: *primitive_columns
+        events:
+          - event: Lens_AppFactory_Deployment
+            operations:
+              - type: upsert
+                if: "$rindexer_contract_address == ${APP_FACTORY}"
+                where: { address: $app }
+                set: *metadata_uri
+          - event: Lens_App_MetadataURISet
+            operations: *metadata_update

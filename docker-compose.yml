@@ -1,0 +1,32 @@
+services:
+  postgres:
+    image: postgres:19
+    # The search path lets queries say `posts` for `lens_protocol_filter_filter.posts`, the schema rindexer derives.
+    command: postgres -c search_path=lens_protocol_filter_filter,public
+    environment:
+      POSTGRES_DB: lens
+      POSTGRES_PASSWORD: postgres
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [postgres:/var/lib/postgresql]
+    healthcheck:
+      test: pg_isready -U postgres -d lens
+      interval: 2s
+      retries: 30
+
+  indexer:
+    image: ghcr.io/joshstevens19/rindexer@sha256:00678bd58b8891f5b8916e4647cbddf06f1af9d7812484b0df53a3cb737dc1dd # v1.1.0
+    platform: linux/amd64
+    command: start -p /lens indexer
+    env_file: ${ENV_FILE:-.env}
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/lens
+    volumes:
+      - ./rindexer.yaml:/lens/rindexer.yaml:ro
+      - ./abis:/lens/abis:ro
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  postgres:
