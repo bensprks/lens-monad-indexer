@@ -6,6 +6,9 @@ kept current from Lens's events by [rindexer](https://rindexer.xyz). The whole i
 
 It isn't the Lens API. The tables hold what the contracts hold: a post is a content URI, not its content.
 
+**Status:** Lens isn't live on Monad yet. Its addresses, the start block and the first snapshot are published with
+the migration, and this can't run against Monad before then.
+
 ## Run
 
 You need Docker and a Monad RPC URL.
@@ -20,14 +23,13 @@ docker compose exec postgres psql -U postgres lens
 
 ## Why a snapshot
 
-Lens moved from Lens Chain to Monad in one migration. The imported posts, follows and usernames arrived in bulk
+Lens moves from Lens Chain to Monad in one migration. The imported posts, follows and usernames arrive in bulk
 import transactions and have no events of their own, so an index built from Monad's events alone would miss them.
 The snapshot holds that imported state, as a Postgres dump of this index's database. From the block the migration
-was sealed in, every change is an ordinary Lens event, and the indexer follows those.
+is sealed in, every change is an ordinary Lens event, and the indexer follows those.
 
-<!-- TODO: where snapshots are published, once the migration's files are. -->
-
-A restored snapshot carries its own indexing progress, so the indexer resumes where the snapshot ends.
+The first snapshot starts the indexer at `START_BLOCK`. One taken later from a running index carries its indexing
+progress, so the indexer resumes where it ends.
 
 To leave out a table's rows, such as posts (the download is the same, the restore is shorter):
 
