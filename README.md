@@ -29,7 +29,7 @@ was sealed in, every change is an ordinary Lens event, and the indexer follows t
 
 A restored snapshot carries its own indexing progress, so the indexer resumes where the snapshot ends.
 
-To leave out a table's rows, such as posts (most of the download is still needed, the restore is faster):
+To leave out a table's rows, such as posts (the download is the same, the restore is shorter):
 
 ```sh
 docker compose cp lens.dump postgres:/tmp/lens.dump
